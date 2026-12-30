@@ -1,0 +1,129 @@
+test_bandpass_sos_ordine_e_risposta (__main__.TestFiltroESpettro.test_bandpass_sos_ordine_e_risposta) ... ok
+test_hr_72bpm_finestra_pulita (__main__.TestFiltroESpettro.test_hr_72bpm_finestra_pulita) ... ok
+test_hr_con_rumore_alto_snr_marginale (__main__.TestFiltroESpettro.test_hr_con_rumore_alto_snr_marginale)
+Stesso polso con rumore crescente: si documenta come cala l'SNR. ... ok
+test_hr_su_intervallo_di_frequenze (__main__.TestFiltroESpettro.test_hr_su_intervallo_di_frequenze)
+HR vere da 50 a 120 bpm: ogni finestra ACCETTATA dall'SQI ha errore < 1,5 bpm. ... ok
+test_snr_de_haan_separa_segnale_e_rumore (__main__.TestFiltroESpettro.test_snr_de_haan_separa_segnale_e_rumore) ... ok
+test_movimento_normalizzato_su_iod (__main__.TestGeometria.test_movimento_normalizzato_su_iod) ... ok
+test_nessuna_concatenazione_con_battito_mancato (__main__.TestPRVEsplorativa.test_nessuna_concatenazione_con_battito_mancato) ... ok
+test_prv_gonfiata_dal_rumore (__main__.TestPRVEsplorativa.test_prv_gonfiata_dal_rumore)
+Senza rumore la pipeline ricostruisce l'RMSSD; con rumore lo sovrastima. ... ok
+test_hr_nascosta_durante_la_misura (__main__.TestProtocolloELetture.test_hr_nascosta_durante_la_misura) ... ok
+test_inserimento_da_tastiera (__main__.TestProtocolloELetture.test_inserimento_da_tastiera) ... ok
+test_istanti_e_fasi (__main__.TestProtocolloELetture.test_istanti_e_fasi) ... ok
+test_registro_letture (__main__.TestProtocolloELetture.test_registro_letture) ... ok
+test_artefatto_da_movimento_invalida (__main__.TestSQI.test_artefatto_da_movimento_invalida) ... ok
+test_buco_tra_frame_invalida (__main__.TestSQI.test_buco_tra_frame_invalida) ... ok
+test_luce_instabile_invalida (__main__.TestSQI.test_luce_instabile_invalida) ... ok
+test_minimo_dei_sottoindici (__main__.TestSQI.test_minimo_dei_sottoindici) ... ok
+test_solo_rumore_invalida (__main__.TestSQI.test_solo_rumore_invalida) ... ok
+test_bland_altman_2007_si_riduce_al_classico (__main__.TestStatistica.test_bland_altman_2007_si_riduce_al_classico) ... ok
+test_bootstrap_per_soggetto (__main__.TestStatistica.test_bootstrap_per_soggetto) ... ok
+test_pipeline_completa_su_dataset_sintetico (__main__.TestStatistica.test_pipeline_completa_su_dataset_sintetico) ... ok
+test_configurazione_webcam_e_fallback (__main__.TestWebcamECsv.test_configurazione_webcam_e_fallback) ... ok
+test_ground_truth_ubfc_due_formati (__main__.TestWebcamECsv.test_ground_truth_ubfc_due_formati) ... ok
+test_sessione_scrive_csv_e_si_abbina_alle_letture (__main__.TestWebcamECsv.test_sessione_scrive_csv_e_si_abbina_alle_letture)
+Sessione sintetica di 75 s + una lettura a 60 s: abbinamento nella stessa sessione. ... ok
+
+----------------------------------------------------------------------
+Ran 23 tests in 7.608s
+
+OK
+==============================================================================
+SYNAPSE v5 - TEST SU SEGNALI SINTETICI
+Python 3.12.10 | Windows-11-10.0.26300-SP0
+numpy 1.26.4 | scipy 1.17.1 | pandas 3.0.6 | matplotlib 3.11.2
+opencv 4.11.0 | mediapipe 0.10.21
+==============================================================================
+
+  Guadagno sosfiltfilt: 0,2 Hz -50.4 dB | 1,2 Hz -0.08 dB | 6 Hz -28.0 dB
+
+  Finestra pulita 15 s: HR stimata 72.52 bpm, vera 72.29 bpm, errore +0.23 bpm | SNR 7.7 dB | SQI 0.93 (moto 0.93, luce 0.93, SNR 1.00) | fs_eff 29.40 Hz | valida True
+
+  rumore 0.06% -> SNR +6.2 dB, errore HR -0.46 bpm, valida True
+  rumore 0.15% -> SNR -1.8 dB, errore HR +0.57 bpm, valida False
+  rumore 0.30% -> SNR -7.0 dB, errore HR +2.31 bpm, valida False
+
+  vera   49.6 -> stimata   49.8 bpm | SNR  +7.6 dB | valida
+  vera   64.9 -> stimata   65.3 bpm | SNR  +7.3 dB | valida
+  vera   79.9 -> stimata   80.9 bpm | SNR  +4.9 dB | valida
+  vera   96.6 -> stimata   97.6 bpm | SNR  +1.2 dB | valida
+  vera  109.0 -> stimata  108.6 bpm | SNR  -0.7 dB | SCARTATA
+  vera  119.6 -> stimata   65.4 bpm | SNR  -5.6 dB | SCARTATA
+
+  SNR de Haan: segnale pulito 18.7 dB | rumoroso -8.6 dB
+
+  IOD 70.0 px | moto normalizzato 0.0714 vs 0.0714 a scala doppia
+
+  RMSSD vero 44.8 ms | regola sicura 45.9 ms | senza pulizia 227.7 ms
+
+  PRV esplorativa su 60 s:
+  rumore 0.00%: RMSSD_PRV 38.2 ms vs vero 43.5 ms
+  rumore 0.02%: RMSSD_PRV 62.9 ms vs vero 43.5 ms
+  rumore 0.06%: RMSSD_PRV 127.1 ms vs vero 43.5 ms
+
+  Stato in MISURA: 'SEGNALE OK' | in PREPARAZIONE: 'SEGNALE OK' | con --mostra-hr: 'SEGNALE OK - HR 71.3 bpm (MISURA)' | scarto: 'MISURA NON ATTENDIBILE (luce)'
+
+  Tastiera: '7a2'+Invio -> 72 | 4 cifre -> 3 | 12 bpm -> errore (valore 12 fuori dall'intervallo 30-220 bpm)
+
+  Letture previste (s): [60, 90, 120, 150, 180, 210, 240, 270, 300]
+
+  Registro: 10 righe, note ['', 'correzione', 'non inserita', 'non raggiunta (sessione chiusa prima)'], mancanti 7
+
+  Artefatto da movimento: SQI 0.00, s_motion 0.00, valida False, motivo 'movimento'
+
+  Buco di 0,5 s senza volto: max_gap 0.54 s, valida False
+
+  Luce instabile (+/-15%): luma_std_ratio 0.106, s_luma 0.00, valida False, motivo 'luce'
+
+  SQI: ideale 0.98 | moto al limite 0.50 | SNR 3 dB sotto la soglia 0.25
+
+  Solo rumore: SNR -8.3 dB, s_snr 0.00, valida False
+
+  BA 2007: 1 misura/soggetto SD 2.263 = SD classica 2.263 | misure ripetute SD 2.438 (vera ~2.236)
+
+  Bootstrap per soggetto: MAE 2.10 IC95 [1.66; 2.57] | bias +0.41 IC95 [-0.55; +1.38]
+
+============================================================================
+SYNAPSE v5 - VALIDAZIONE HR WEBCAM (rPPG POS) vs PULSOSSIMETRO (FAST 2027)
+ATTENZIONE: DATI SINTETICI - NON REALI - SOLO VERIFICA DEL CODICE
+============================================================================
+Soglia SQI (minimo dei sotto-indici) : 0.50
+Persone analizzate                   : 12
+Letture previste / inserite          : 108 / 107
+Coppie abbinate / con finestra valida: 107 / 85 (79.4%)
+Secondi di MISURA validi (SQI)       : 84.7% di 2892
+----------------------------------------------------------------------------
+ANALISI PRIMARIA (coppie con finestra webcam valida)
+MAE                                  : 2.07 bpm  IC95 bootstrap per soggetto [1.84; 2.34]
+RMSE                                 : 2.55 bpm
+MAPE                                 : 3.02 %
+Bias (webcam - pulsossimetro)        : +0.68 bpm  IC95 bootstrap [+0.35; +1.00]; IC95 t sulle medie per soggetto [+0.34; +1.10]
+LoA 95% misure ripetute (BA 2007)    : [-4.38; +5.74] bpm
+LoA 95% ingenui (solo confronto)     : [-4.17; +5.53] bpm
+r di Pearson                         : 0.949 (IC95 0.923-0.967; p = 1.76e-43)
+Bias sulle medie per soggetto (unita' statistica = persona):
+  Shapiro-Wilk W = 0.967, p = 0.88
+  t di Student appaiato: statistica = 4.184, p = 0.00153, n = 12
+CRITERIO PRE-REGISTRATO H1 (MAE <= 5 bpm): SODDISFATTO (estremo superiore dell'IC 95% del MAE <= 5 bpm)
+----------------------------------------------------------------------------
+SENSIBILITA' ED ESPLORATIVE
+Tutte le coppie con HR webcam, senza filtro SQI: n = 107, MAE 3.27 bpm, bias +0.09 bpm
+Solo coppie scartate dall'SQI: n = 22, MAE 7.90 bpm, bias -2.20 bpm
+PRV webcam (RMSSD_PRV): stima disponibile per 12 persone; ESPLORATIVA, NON VALIDATA
+  (nessun ECG di riferimento: i valori non vanno interpretati come HRV).
+----------------------------------------------------------------------------
+Sessioni escluse: 1
+  S03 sessione 20270104_101500: esclusa: solo 1 letture abbinate (minimo 6)
+Nota: r misura l'associazione, non l'accordo; il giudizio si basa su MAE, bias e LoA.
+============================================================================
+  Grafici generati (6): 01_bland_altman_hr.png, 02_scatter_hr.png, 03_errore_per_soggetto.png, 04_letture_valide_per_soggetto.png, 05_motivi_di_scarto.png, 06_errore_valide_vs_scartate.png
+  Bias ricostruito +0.68 bpm (inserito +0,80) | S03 sessione analizzata 20270105_123000 | S05 letture inserite 8/9
+
+  Webcam che accetta: ['CAP_PROP_AUTO_EXPOSURE', 'CAP_PROP_EXPOSURE', 'CAP_PROP_AUTO_WB', 'CAP_PROP_WB_TEMPERATURE']
+  Webcam che rifiuta: ['CAP_PROP_AUTO_EXPOSURE', 'CAP_PROP_EXPOSURE', 'CAP_PROP_AUTO_WB', 'CAP_PROP_WB_TEMPERATURE']
+
+  Sessione sintetica 75 s: 74 righe, 61 valide, MAE 0.48 bpm, fasi ['MISURA', 'STABILIZZAZIONE']
+  Lettura a 60 s: rif. 72 bpm, webcam 71.47 bpm, valida 1 | letture nel file 9 (8 mancanti)
+  Esempio timestamp: 2027-01-15T09:01:14.801 | sessione '20270105_093000'

@@ -1,0 +1,18 @@
+# SYNAPSE v5.0 - dipendenze con versioni fissate (Python 3.12, Windows 11)
+# Installazione in un ambiente pulito:
+#   python -m venv venv
+#   venv\Scripts\activate
+#   pip install -r requirements.txt
+#   pip check
+#
+# Note:
+# - mediapipe 0.10.21 richiede numpy < 2: per questo numpy e' fissato a 1.26.4.
+# - Installare SOLO opencv-contrib-python: non installare anche opencv-python
+#   (i due pacchetti si sovrascrivono a vicenda).
+# - La versione 5 non usa la fascia Polar H10: la libreria bleak non serve piu'.
+mediapipe==0.10.21
+opencv-contrib-python==4.11.0.86
+numpy==1.26.4
+scipy==1.17.1
+pandas==3.0.6
+matplotlib==3.11.2
