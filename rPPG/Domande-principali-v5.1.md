@@ -18,15 +18,95 @@ Seguo l’ordine di [Primi pensieri e risposte](Primi%20pensieri%20e%20risposte.
 
 Il passaggio che descriverei con maggiore precisione è quello dal segnale al numero in bpm. La letteratura sostiene la scelta del metodo. La durata effettiva della stima e la capacità di riconoscere un picco sbagliato dipendono da come SYNAPSE elabora le finestre.
 
-| Passaggio | Riscontro in letteratura | Cosa verificare in SYNAPSE |
+#### Dal volto al colore. Che cosa succede se una sola guancia è illuminata male?
+
+[Kwon et al., 2015](https://doi.org/10.1109/EMBC.2015.7319499) indicano fronte e guance come zone favorevoli per la misura. [Boccignone et al., 2022](https://pmc.ncbi.nlm.nih.gov/articles/PMC9044207/) descrivono come individuare le regioni del volto con MediaPipe e analizzarle anche separatamente.
+
+In SYNAPSE, Face Mesh individua le tre zone e il programma [ne riunisce i pixel in un’unica maschera](codice/synapse_mvp.py#L462-L474). Per ogni fotogramma calcola tre numeri, le medie di rosso, verde e blu. Ogni pixel ha lo stesso peso. Se la fronte occupa metà della maschera, contribuisce per metà a ciascuna media.
+
+**Implicazione.** Immagino di ruotare appena la testa. La maschera può continuare a seguire bene il volto mentre un riflesso si sposta su una guancia. Nella media RGB entra ora una variazione di colore dovuta al riflesso. Se si ripete a ritmo regolare, può competere con la pulsazione e spostare la HR stimata. Dalla sola media complessiva non riesco più a capire quale zona abbia introdotto il disturbo.
+
+**Come lo verificherei.** In una prova dedicata calcolerei contemporaneamente le tracce di fronte, guancia destra, guancia sinistra e maschera completa. Se il picco della maschera completa segue solo quello della guancia illuminata, mentre le altre due regioni concordano con il riferimento, avrei un motivo concreto per rivedere la scelta della maschera. Per questa verifica servono i dati durante l’acquisizione. Il [CSV attuale](codice/synapse_mvp.py#L757-L773) conserva le stime e gli indici di qualità, senza le tracce RGB.
+
+#### Dal colore al segnale pulsatile. Che cosa può recuperare POS?
+
+I fotogrammi possono arrivare a intervalli irregolari. [SYNAPSE usa i tempi registrati](codice/synapse_mvp.py#L152-L168) per ricostruire una griglia a 30 Hz, con un campione ogni 33,3 ms. Fra due osservazioni interpola lungo una retta. Se per 0,20 s mancano dati, collega i due estremi. Un eventuale massimo del segnale in mezzo a quel tratto va perso.
+
+Sulla griglia regolare opera [POS, descritto da Wang et al., 2017](https://doi.org/10.1109/TBME.2016.2609282). In ogni blocco di 1,6 s l’algoritmo divide ciascun canale per la propria media locale, poi combina le differenze di colore `G − B` e `G + B − 2R`. Se i tre canali normalizzati aumentano della stessa quantità, il contributo comune si cancella in entrambe le differenze. Una variazione che interessa soprattutto il verde può invece sopravvivere, sia che dipenda dal polso sia che dipenda dalla luce.
+
+**Implicazione.** Una griglia finale a 30 Hz può contenere molti valori interpolati. Inoltre, un intervallo di 0,20 s tra due frame validi è ammesso dal [controllo sui buchi fra frame](codice/synapse_mvp.py#L382-L413), che esclude la finestra oltre 0,25 s. Se questi intervalli si ripetono, la forma del segnale può cambiare abbastanza da indebolire il picco del polso.
+
+**Come lo verificherei.** Sulle letture abbinate confronterei errore e frequenza degli scarti al variare di `fs_eff` (frequenza effettiva dei frame con volto) e `max_gap_s` (intervallo massimo fra questi frame). Per isolare l’effetto dell’interpolazione, ripeterei poi la stima su uno stesso segnale sintetico prima completo e poi con brevi sequenze di campioni mancanti.
+
+#### Dal segnale alla HR. Quando il picco più alto può ingannare?
+
+[pyVHR, figure 6–7](https://doi.org/10.7717/peerj-cs.929) mostra come risalire dal segnale pulsatile alla frequenza del massimo spettrale. In SYNAPSE il [filtro Butterworth](codice/synapse_mvp.py#L200-L241) attenua le oscillazioni fuori da 0,7–3,5 Hz. Il programma cerca nella stessa banda la frequenza con più potenza e la moltiplica per 60 per ottenere i bpm.
+
+**Implicazione.** Un polso di 72 bpm corrisponde a 1,2 Hz. Se il profilo dell’onda produce anche una componente a frequenza doppia, 2,4 Hz, entrambe passano il filtro. Se prevale la seconda, la stima diventa 144 bpm. Anche 144 è nell’intervallo ammesso. L’interpolazione parabolica precisa la posizione del picco scelto. La FFT a 4096 punti rende più fitta la griglia delle frequenze. Nessuna delle due operazioni verifica che il picco scelto corrisponda al battito.
+
+**Come lo verificherei.** Cercherei le coppie in cui la HR della webcam è circa il doppio o la metà di quella del pulsossimetro. È un indizio da verificare osservando lo spettro e i due picchi in una prova dedicata. Per un disturbo periodico che cade a una frequenza diversa da un’armonica, il [punto 2](#un-caso-in-cui-la-distinzione-cambia-il-verdetto) contiene un esempio riproducibile.
+
+#### Quanto tempo rappresenta una lettura?
+
+**SYNAPSE ricalcola la HR circa una volta al secondo sugli ultimi 15 s disponibili. A ogni ricalcolo, Welch usa direttamente i primi 12 s del segnale filtrato.** La parte che scorre di un campione alla volta è POS.
+
+| Operazione | Dati utilizzati | Quando avanza |
 | --- | --- | --- |
-| Volto → colore | [Kwon et al., 2015](https://doi.org/10.1109/EMBC.2015.7319499) individuano fronte e guance come regioni favorevoli. [Boccignone et al., 2022](https://pmc.ncbi.nlm.nih.gov/articles/PMC9044207/) descrivono maschere facciali e regioni multiple con MediaPipe. | La mesh fornisce le coordinate. La [media RGB](codice/synapse_mvp.py#L462-L474) è unica per l’unione delle tre regioni. Un riflesso su una guancia può alterarla anche se il tracciamento del volto funziona. |
-| Colore → segnale pulsatile | [Wang et al., 2017](https://doi.org/10.1109/TBME.2016.2609282) motivano la proiezione dei colori su un piano ortogonale alla direzione del colore della pelle (POS). Anche [rPPG-Toolbox](https://github.com/ubicomplab/rPPG-Toolbox/blob/8fe3978b0bc9aef55aa23fae6a2fed84062e0ae8/unsupervised_methods/methods/POS_WANG.py) usa blocchi di 1,6 s, normalizzazione per canale, le due proiezioni e la somma dei blocchi sovrapposti. | [SYNAPSE](codice/synapse_mvp.py#L152-L197) interpola sui tempi dei frame a 30 Hz e lavora su 48 campioni per blocco. La griglia regolare facilita l’analisi spettrale. Se mancano frame, l’interpolazione non recupera le variazioni perse. |
-| Segnale → frequenza | [pyVHR, figure 6–7](https://doi.org/10.7717/peerj-cs.929) documenta filtro in banda e stima dai massimi dello spettro di Welch. I parametri cambiano fra implementazioni. | Il [Butterworth avanti e indietro](codice/synapse_mvp.py#L200-L241) attenua le componenti fuori da 0,7–3,5 Hz. Il massimo in banda, raffinato per interpolazione, può essere il polso, un’armonica o un disturbo periodico. |
+| [Acquisizione](codice/synapse_mvp.py#L901-L921) | Una terna RGB con il tempo di acquisizione | A ogni fotogramma con volto e maschera utilizzabili. |
+| [Aggiornamento della HR](codice/synapse_mvp.py#L738-L752) | I frame disponibili negli ultimi 15 s | Al primo frame elaborato dopo che è trascorso almeno 1 s dal calcolo precedente. Fra due aggiornamenti resta l’ultima stima. |
+| [POS](codice/synapse_mvp.py#L171-L197) | 48 campioni per volta, pari a 1,6 s | Dentro ogni ricalcolo usa i campioni 1–48, poi 2–49, poi 3–50 e così via. Somma i contributi sovrapposti per ricostruire un’unica traccia, come in [rPPG-Toolbox](https://github.com/ubicomplab/rPPG-Toolbox/blob/8fe3978b0bc9aef55aa23fae6a2fed84062e0ae8/unsupervised_methods/methods/POS_WANG.py). |
+| [Welch](codice/synapse_mvp.py#L216-L241) | Un segmento completo di 360 campioni, pari a 12 s | Riparte dall’inizio della traccia filtrata a ogni aggiornamento della HR. Dentro quei 15 s non c’è spazio per un secondo segmento completo con il passo scelto. |
 
-**Quanto tempo rappresenta una lettura?** Su 15 s a 30 Hz ci sono circa 450 campioni. [La chiamata a Welch](codice/synapse_mvp.py#L216-L241) usa segmenti di 360 campioni e uno spostamento di 180. Per due segmenti completi ne servirebbero 540. Quindi [Welch](https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.welch.html) calcola un solo periodogramma con finestra di Hann sui primi 12 s del segnale filtrato. L’ho verificato confrontando lo spettro sui 450 campioni con quello sui primi 360 dello stesso vettore filtrato.
+**Perché proprio 12 s?** Nel codice [la durata della raccolta per ciascuna stima](codice/synapse_mvp.py#L90-L99) e [la lunghezza del segmento di Welch](codice/synapse_mvp.py#L221-L227) sono impostate separatamente. La prima vale 15 s. La seconda è fissata esplicitamente a `12 × 30 = 360` campioni. Il codice non documenta il motivo di questa scelta.
 
-Per una riga a 60 s, il blocco nominale va da 45 a 60 s e il segmento spettrale circa da 45 a 57 s. La coda può incidere indirettamente tramite POS e il filtro bidirezionale, e contribuisce all’SNR. La FFT a 4096 punti rende più fitta la griglia delle frequenze. Non aggiunge secondi osservati. Scriverei **«frequenza dominante stimata su una finestra nominale di 15 s, aggiornata circa ogni secondo»**. Chiamarla media aritmetica degli ultimi 15 s renderebbe fuorviante il confronto con il display.
+Normalmente [Welch](https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.welch.html) calcola uno spettro per ciascun segmento completo e poi ne fa la media. Con il 50% di sovrapposizione il secondo segmento comincia 6 s dopo il primo.
+
+```text
+Secondi dall’inizio del blocco
+0           6           12    15    18
+|-----------|-----------|-----|     |
+[========== 15 s =============]       dati disponibili
+[======== 12 s =========]             primo segmento usato
+            [======== 12 s =========] secondo segmento incompleto
+```
+
+Per averne due servirebbero 18 s, cioè 540 campioni. In 15 s ne ho circa 450. Rimane quindi **un solo spettro**, senza il beneficio della media fra segmenti. I 6 s indicano il passo interno che Welch userebbe se ci fosse spazio. La webcam aggiorna la stima circa ogni secondo. I 30 s tra due avvisi del pulsossimetro stabiliscono soltanto quali istanti si usano per il confronto manuale.
+
+**Che cosa cambia alla lettura successiva?** Con frame regolari e aggiornamenti esattamente al secondo si ottiene questa sequenza. Gli estremi sono arrotondati.
+
+| Istante della stima | Blocco elaborato | Tratto filtrato usato direttamente da Welch | Centro del segmento |
+| --- | --- | --- | --- |
+| 60 s | 45–60 s | 45–57 s | 51 s |
+| 61 s | 46–61 s | 46–58 s | 52 s |
+| 62 s | 47–62 s | 47–59 s | 53 s |
+
+Due stime consecutive condividono circa 11 dei 12 s di osservazione spettrale (circa il 92%). È quindi normale che si somiglino. La finestra di Hann dà più peso al centro che agli estremi. A 60 s pesano soprattutto i dati intorno a 51 s. Questo non implica un ritardo fisso di 9 s da correggere sul pulsossimetro. Il picco dipende da come il ritmo varia nel segmento e da quanto sono forti le diverse oscillazioni.
+
+**E gli ultimi 3 s?** Contribuiscono a POS, al filtraggio avanti e indietro e al [calcolo dell’SNR sull’intera traccia POS](codice/synapse_mvp.py#L388-L400). Possono quindi influenzare indirettamente la HR e cambiare il giudizio di qualità, pur restando fuori dal segmento su cui si cerca il picco. Se mancano frame agli estremi, il blocco effettivo può essere più corto dei 15 s nominali e anche la coda si accorcia.
+
+**Una prova sul codice.** Ho simulato un polso che passa bruscamente da 72 a 96 bpm a 57 s. A 60 s il programma stima ancora 72,0 bpm. A 64 s stima 72,6 bpm e scarta la finestra per SNR insufficiente. A 67 s accetta 94,9 bpm. L’esempio mostra come possano cambiare in tempi diversi la stima e la decisione di accettarla. I tempi osservati dipendono dal segnale simulato.
+
+<details>
+<summary>Riprodurre il cambio di frequenza dalla cartella codice</summary>
+
+```python
+import numpy as np
+import synapse_mvp as sm
+
+for fine in (60, 64, 67):
+    t = np.arange((fine - 15) * 30, fine * 30 + 1) / 30
+    fase = 1.2 * t + 0.4 * np.maximum(t - 57, 0)
+    polso = np.sin(2 * np.pi * fase)[:, None]
+    rgb = np.array([150, 110, 90]) * (1 + 0.004 * polso * [0.33, 0.77, 0.53])
+    r = sm.analyze_hr_window(t, rgb, np.zeros(len(t) - 1))
+    print(fine, round(r["hr_bpm"], 1), r["valid"], r["motivo"])
+```
+
+</details>
+
+**Che cosa farei rispetto ai 15 s previsti?** Se voglio stimare la frequenza dominante usando tutta la traccia disponibile, proverei un unico segmento lungo quanto la traccia filtrata (`nperseg=len(x)`). Se voglio anche mediare più spettri con Welch, in 15 s entrano due segmenti da 10 s sovrapposti al 50% (0–10 e 5–15 s). In cambio, ogni segmento più corto distingue meno bene frequenze vicine. Se il metodo per H1 è già congelato, lo manterrei e descriverei la stima come **frequenza dominante sui primi 12 s del segnale filtrato in un blocco nominale di 15 s, aggiornato circa una volta al secondo**. Valuterei le varianti separatamente, sugli stessi segnali.
+
+---
 
 **Il confronto con CHROM e verde esiste.** [Liu et al., rPPG-Toolbox, tabella 2 e §3.4](https://arxiv.org/pdf/2210.00716v3) riportano questi MAE in bpm calcolati a livello di video. Nella colonna PhysNet il modello è stato addestrato su PURE.
 
