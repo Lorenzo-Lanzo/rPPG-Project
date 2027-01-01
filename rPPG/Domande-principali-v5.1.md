@@ -8,6 +8,9 @@
 
 Il passaggio che descriverei con maggiore precisione è quello dal segnale al numero in bpm. La letteratura sostiene la scelta del metodo. La durata effettiva della stima e la capacità di riconoscere un picco sbagliato dipendono da come SYNAPSE elabora le finestre.
 
+
+
+
 #### Suddivisione in canali colore per segnali R, G, B a partire dalle singole ROI.
 
 [Kwon et al., 2015](https://doi.org/10.1109/EMBC.2015.7319499) indicano fronte e guance come zone favorevoli per la misura, supportando la scelta fatta in synapse. 
@@ -21,21 +24,32 @@ Face Mesh individua le tre zone e synapse [ne riunisce i pixel in un’unica mas
 
 **Lo verificherei?** No, sembra un sacco di lavoro per un vantaggio piccolo. [Come sviluppo futuro] sarebbe più interessante fare direttamente una versione di synapse che sottopone le singole ROI allo stesso processo per poi valutare il loro SQI. Questo sistema potrebbe pesare meno i pixel della ROI in questione nel calcolo della media della maschera.
 
-#### Dal colore al segnale pulsatile. Che cosa può recuperare POS?
+
+
+
+#### Effetti dell'irregolarità del frame rate e dell'interpolazione
 
 I fotogrammi possono arrivare a intervalli irregolari. [SYNAPSE usa i tempi registrati](codice/synapse_mvp.py#L152-L168) dalla webcam per i singoli fotogrammi per ricostruire una griglia a 30 Hz, con un campione ogni 33,3 ms. Fra due osservazioni interpola lungo una retta.
 
-**Implicazione.** Una griglia finale a 30 Hz può contenere molti valori interpolati. Il limite di accettabilità per la finestra è un intervallo di 0,25 s tra due frame validi è ammesso dal [controllo sui buchi fra frame](codice/synapse_mvp.py#L382-L413), che esclude la finestra oltre 0,25 s. Se questi intervalli si ripetono, la forma del segnale può cambiare abbastanza da indebolire il picco del polso.
+**Implicazione.** Una griglia finale a 30 Hz può contenere molti valori interpolati. Il limite di accettabilità per la finestra è un intervallo di 0,25 s tra due frame validi. I campioni tra questi due istanti temporali vengono generati per interpolazione. Se questi intervalli di tempo tra frame si ripetono, la forma del segnale può cambiare abbastanza da indebolire il picco del polso, in quanto l'interpolazione non ricostruisce il segnale perso.
 
 **Come lo verificherei.** Sulle letture abbinate confronterei errore e frequenza degli scarti al variare di `fs_eff` (frequenza effettiva dei frame con volto) e `max_gap_s` (intervallo massimo fra questi frame). Per isolare l’effetto dell’interpolazione, ripeterei poi la stima su uno stesso segnale sintetico prima completo e poi con brevi sequenze di campioni mancanti.
 
+**Lo verificherei?** Per prima cosa bisogna controllare con quale frequenza si verifica un intervallo di tempo intorno ai 0.20s. Se si verifica di rado, l'analisi statistica su di esso può non solo essere inconcludente ma futile dal punto di vista pratico.
+
+
+
+
 #### Dal segnale alla HR. Quando il picco più alto può ingannare?
 
-[pyVHR, figure 6–7](https://doi.org/10.7717/peerj-cs.929) mostra come risalire dal segnale pulsatile alla frequenza del massimo spettrale. In SYNAPSE il [filtro Butterworth](codice/synapse_mvp.py#L200-L241) attenua le oscillazioni fuori da 0,7–3,5 Hz. Il programma cerca nella stessa banda la frequenza con più potenza e la moltiplica per 60 per ottenere i bpm.
+In SYNAPSE il [filtro Butterworth](codice/synapse_mvp.py#L200-L241) attenua le oscillazioni fuori da 0,7–3,5 Hz. Il programma cerca nella stessa banda la frequenza con più potenza e la moltiplica per 60 per ottenere i bpm.
 
-**Implicazione.** Un polso di 72 bpm corrisponde a 1,2 Hz. Se il profilo dell’onda produce anche una componente a frequenza doppia, 2,4 Hz, entrambe passano il filtro. Se prevale la seconda, la stima diventa 144 bpm. Anche 144 è nell’intervallo ammesso. L’interpolazione parabolica precisa la posizione del picco scelto. La FFT a 4096 punti rende più fitta la griglia delle frequenze. Nessuna delle due operazioni verifica che il picco scelto corrisponda al battito.
+**Implicazione.** Un polso di 72 bpm corrisponde a 1,2 Hz. Se il profilo dell’onda produce anche una componente a frequenza doppia, 2,4 Hz, entrambe passano il filtro. Se prevale la seconda, la stima diventa 144 bpm. Anche 144 è nell’intervallo ammesso. 
 
-**Come lo verificherei.** Cercherei le coppie in cui la HR della webcam è circa il doppio o la metà di quella del pulsossimetro. È un indizio da verificare osservando lo spettro e i due picchi in una prova dedicata. Per un disturbo periodico che cade a una frequenza diversa da un’armonica, il [punto 2](#un-caso-in-cui-la-distinzione-cambia-il-verdetto) contiene un esempio riproducibile.
+**Come lo verificherei.** Farei una valutazione dello spettro del segnale rPPG ottenuto dopo il filtraggio, cercando il primo e il secondo picco nel dominio delle frequenze. Se da questa valutazione risulta che sono comparabili solo raramente, ignorerei questo problema. Nel caso contrario darei per buono che la componente principale non è sempre la più intensa anche in caso di disturbi (dubito). Per un disturbo periodico che cade a una frequenza diversa da un’armonica, il [punto 2](#un-caso-in-cui-la-distinzione-cambia-il-verdetto) contiene un esempio riproducibile.
+
+
+
 
 #### Quanto tempo rappresenta una lettura?
 
