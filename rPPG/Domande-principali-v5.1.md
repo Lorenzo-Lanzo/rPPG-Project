@@ -53,63 +53,96 @@ ________________________________________________________________________________
 
 #### Quanto tempo rappresenta una lettura?
 
-**SYNAPSE ricalcola la HR circa una volta al secondo sugli ultimi 15 s disponibili. A ogni ricalcolo, Welch usa direttamente i primi 12 s del segnale filtrato.** La parte che scorre di un campione alla volta è POS.
+Immagino che il polso sia passato da 72 a 96 bpm sei secondi fa. Se SYNAPSE aggiorna la HR circa ogni secondo, perché potrei leggere ancora 72 bpm?
 
-| Operazione | Dati utilizzati | Quando avanza |
-| --- | --- | --- |
-| [Acquisizione](codice/synapse_mvp.py#L901-L921) | Una terna RGB con il tempo di acquisizione | A ogni fotogramma con volto e maschera utilizzabili. |
-| [Aggiornamento della HR](codice/synapse_mvp.py#L738-L752) | I frame disponibili negli ultimi 15 s | Al primo frame elaborato dopo che è trascorso almeno 1 s dal calcolo precedente. Fra due aggiornamenti resta l’ultima stima. |
-| [POS](codice/synapse_mvp.py#L171-L197) | 48 campioni per volta, pari a 1,6 s | Dentro ogni ricalcolo usa i campioni 1–48, poi 2–49, poi 3–50 e così via. Somma i contributi sovrapposti per ricostruire un’unica traccia, come in [rPPG-Toolbox](https://github.com/ubicomplab/rPPG-Toolbox/blob/8fe3978b0bc9aef55aa23fae6a2fed84062e0ae8/unsupervised_methods/methods/POS_WANG.py). |
-| [Welch](codice/synapse_mvp.py#L216-L241) | Un segmento completo di 360 campioni, pari a 12 s | Riparte dall’inizio della traccia filtrata a ogni aggiornamento della HR. Dentro quei 15 s non c’è spazio per un secondo segmento completo con il passo scelto. |
+**A ogni aggiornamento SYNAPSE guarda indietro di 15 s. Cerca il picco dello spettro con il metodo di Welch sui primi 12 s della traccia filtrata, cioè i più vecchi.** Dei sei secondi trascorsi al nuovo ritmo, solo tre circa entrano in quel segmento.
 
-**Perché proprio 12 s?** Nel codice [la durata della raccolta per ciascuna stima](codice/synapse_mvp.py#L90-L99) e [la lunghezza del segmento di Welch](codice/synapse_mvp.py#L221-L227) sono impostate separatamente. La prima vale 15 s. La seconda è fissata esplicitamente a `12 × 30 = 360` campioni. Il codice non documenta il motivo di questa scelta.
+**Rifaccio il conto partendo da zero.** Pongo `t = 0` all’istante del ricalcolo e numero i campioni a ritroso. A 30 Hz il campione attuale ha indice 0, il precedente ha indice 1 (−1/30 s) e quello di 15 s fa ha indice 450. Se ho entrambi gli estremi, conto **450 intervalli e 451 campioni**.
 
-Normalmente [Welch](https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.welch.html) calcola uno spettro per ciascun segmento completo e poi ne fa la media. Con il 50% di sovrapposizione il secondo segmento comincia 6 s dopo il primo.
+Il [programma seleziona i fotogrammi degli ultimi 15 s](codice/synapse_mvp.py#L738-L752) e [li ricampiona dal più vecchio al più recente](codice/synapse_mvp.py#L152-L168). Con la mia numerazione il codice procede quindi da 450 verso 0.
 
-```text
-Secondi dall’inizio del blocco
-0           6           12    15    18
-|-----------|-----------|-----|     |
-[========== 15 s =============]       dati disponibili
-[======== 12 s =========]             primo segmento usato
-            [======== 12 s =========] secondo segmento incompleto
-```
+| Tratto | Indici contando a ritroso | Tempo rispetto al ricalcolo | Campioni |
+| --- | --- | --- | ---: |
+| Blocco completo | 450 → 0 | da −15 s a 0 | 451 |
+| Primo blocco POS | 450 → 403 | da −15 s a −13,433 s | 48 |
+| Secondo blocco POS | 449 → 402 | da −14,967 s a −13,400 s | 48 |
+| Ultimo blocco POS | 47 → 0 | da −1,567 s a 0 | 48 |
+| Segmento filtrato usato da Welch | 450 → 91 | da −15 s a −3,033 s | 360 |
+| Parte filtrata che resta fuori dal segmento | 90 → 0 | da −3 s a 0 | 91 |
 
-Per averne due servirebbero 18 s, cioè 540 campioni. In 15 s ne ho circa 450. Rimane quindi **un solo spettro**, senza il beneficio della media fra segmenti. I 6 s indicano il passo interno che Welch userebbe se ci fosse spazio. La webcam aggiorna la stima circa ogni secondo. I 30 s tra due avvisi del pulsossimetro stabiliscono soltanto quali istanti si usano per il confronto manuale.
+Perché conto 451 campioni in 15 s e solo 360 in 12 s? I [15 s](codice/synapse_mvp.py#L90-L99) stabiliscono **quali fotogrammi raccogliere**, estremi inclusi. Per POS e Welch la durata serve invece a **fissare il numero di campioni**. A 30 Hz un blocco POS da 1,6 s contiene 48 campioni e un segmento di Welch da 12 s ne contiene 360. Fra il primo e l’ultimo passano `(N − 1) / 30` secondi, rispettivamente 1,567 s e 11,967 s.
 
-**Che cosa cambia alla lettura successiva?** Con frame regolari e aggiornamenti esattamente al secondo si ottiene questa sequenza. Gli estremi sono arrotondati.
+**Quale finestra si sposta di un campione?**
 
-| Istante della stima | Blocco elaborato | Tratto filtrato usato direttamente da Welch | Centro del segmento |
-| --- | --- | --- | --- |
-| 60 s | 45–60 s | 45–57 s | 51 s |
-| 61 s | 46–61 s | 46–58 s | 52 s |
-| 62 s | 47–62 s | 47–59 s | 53 s |
+- **Solo [POS](codice/synapse_mvp.py#L171-L197)** avanza di un campione, cioè 33,3 ms. Due blocchi consecutivi ne condividono 47 su 48. Percorrendoli a ritroso (0–47, 1–48, …, 403–450) trovo gli stessi `451 − 48 + 1 = 404` blocchi. In ciascuno POS divide R, G e B per le loro medie locali e combina le differenze di colore. Poi somma i contributi sovrapposti in un’unica traccia pulsatile, come in [rPPG-Toolbox](https://github.com/ubicomplab/rPPG-Toolbox/blob/8fe3978b0bc9aef55aa23fae6a2fed84062e0ae8/unsupervised_methods/methods/POS_WANG.py).
+- **[Welch](codice/synapse_mvp.py#L216-L241)** parte dal campione più vecchio. Nell’ordine del codice usa gli indici da 0 a 359. Il passo previsto è di 180 campioni (6 s), con una sovrapposizione del 50%. Per due segmenti completi servirebbero `360 + 180 = 540` campioni. Con 451 ne entra **uno solo**. Se il passo fosse di un campione, [Welch](https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.welch.html) medierebbe `451 − 360 + 1 = 92` spettri. Se partisse dal presente con il passo attuale, userebbe solo i 360 campioni più recenti.
+- **La HR** viene ricalcolata al primo fotogramma elaborato dopo almeno 1 s dal calcolo precedente. Se passa esattamente 1 s e la griglia è regolare, le due stime hanno in comune `360 − 30 = 330` istanti su 360 (91,7%). È quindi normale che si somiglino.
 
-Due stime consecutive condividono circa 11 dei 12 s di osservazione spettrale (circa il 92%). È quindi normale che si somiglino. La finestra di Hann dà più peso al centro che agli estremi. A 60 s pesano soprattutto i dati intorno a 51 s. Questo non implica un ritardo fisso di 9 s da correggere sul pulsossimetro. Il picco dipende da come il ritmo varia nel segmento e da quanto sono forti le diverse oscillazioni.
+**Implicazione.** Seguo il campione della traccia filtrata che corrisponde a 60 s. Ipotizzo un ricalcolo esattamente ogni secondo. A 63 s ha indice 90 e resta appena fuori dal segmento di Welch. A 64 s entra nel segmento. A 69 s riceve il peso massimo della finestra di Hann. Se invece guardo **la stima calcolata a 60 s**, il programma usa direttamente il tratto da 45 a 56,967 s e dà il peso massimo al campione a 51 s.
 
-**E gli ultimi 3 s?** Contribuiscono a POS, al filtraggio avanti e indietro e al [calcolo dell’SNR sull’intera traccia POS](codice/synapse_mvp.py#L388-L400). Possono quindi influenzare indirettamente la HR e cambiare il giudizio di qualità, pur restando fuori dal segmento su cui si cerca il picco. Se mancano frame agli estremi, il blocco effettivo può essere più corto dei 15 s nominali e anche la coda si accorcia.
+I 91 campioni più recenti restano fuori dal segmento di Welch, ma possono ancora influire sulla HR attraverso POS e il [filtro applicato avanti e indietro](codice/synapse_mvp.py#L206-L213). Inoltre il programma [calcola il rapporto segnale/rumore (SNR)](codice/synapse_mvp.py#L388-L400) sull’intera traccia POS non filtrata, usando la frequenza scelta da Welch. **Un cambio di ritmo può quindi far scartare la lettura prima che cambi il picco dominante.**
 
-**Una prova sul codice.** Ho simulato un polso che passa bruscamente da 72 a 96 bpm a 57 s. A 60 s il programma stima ancora 72,0 bpm. A 64 s stima 72,6 bpm e scarta la finestra per SNR insufficiente. A 67 s accetta 94,9 bpm. L’esempio mostra come possano cambiare in tempi diversi la stima e la decisione di accettarla. I tempi osservati dipendono dal segnale simulato.
+**Come lo verificherei.** Ho simulato il passaggio da 72 a 96 bpm. Sulla stessa traccia filtrata ho confrontato i primi 12 s, gli ultimi 12 s e l’intero blocco. Per ogni picco ho ricalcolato l’SNR. In questa prova movimento e luce rispettano le soglie. Indico come scartate le stime con SNR sotto 0 dB.
+
+| Tempo dal cambio | Primi 12 s (SYNAPSE) | Ultimi 12 s | Intero blocco di 15 s |
+| ---: | --- | --- | --- |
+| 3 s | 72,0 bpm | 72,4 bpm | 72,2 bpm |
+| 6 s | 72,4 bpm | 94,2 bpm (scartata) | 72,6 bpm |
+| 7 s | 72,6 bpm (scartata) | 94,9 bpm (scartata) | 72,8 bpm (scartata) |
+| 8 s | 73,2 bpm (scartata) | 95,4 bpm (scartata) | 95,3 bpm (scartata) |
+| 9 s | 73,9 bpm (scartata) | 95,7 bpm | 95,4 bpm |
+| 10 s | 94,9 bpm | 95,8 bpm | 95,6 bpm |
+
+**Quanto conta la posizione?** Dopo 6 s SYNAPSE accetta 72,4 bpm (SNR +3,12 dB). Sugli ultimi 12 s ottengo 94,2 bpm, molto più vicino al ritmo attuale, ma l’SNR scende a −7,03 dB e la lettura viene scartata.
+
+**E la durata?** Dipende da quali secondi aggiungo. Se estendo i primi 12 s fino al presente, aggiungo i dati più recenti. Il massimo peso si sposta da 9 a circa 7,5 s prima della lettura. Se estendo gli ultimi 12 s a ritroso, aggiungo dati più vecchi e il massimo peso passa da circa 6 a 7,5 s prima della lettura. A 8 s dal cambio, il picco sul blocco intero è già vicino a 96 bpm, ma la lettura supera il controllo solo al secondo successivo. Questi tempi valgono per la simulazione.
 
 <details>
-<summary>Riprodurre il cambio di frequenza dalla cartella codice</summary>
+<summary>Riprodurre il conto e il confronto dalla cartella codice</summary>
 
 ```python
 import numpy as np
+from scipy import signal
 import synapse_mvp as sm
 
-for fine in (60, 64, 67):
-    t = np.arange((fine - 15) * 30, fine * 30 + 1) / 30
-    fase = 1.2 * t + 0.4 * np.maximum(t - 57, 0)
+fs = 30
+t = np.arange(-15 * fs, 1) / fs  # ordine cronologico, adesso è 0
+
+def misura(tratto, pos):
+    # Stesso calcolo di estimate_hr_welch, con un segmento lungo quanto il tratto.
+    f, p = signal.welch(tratto, fs=fs, window="hann", nperseg=len(tratto),
+                        noverlap=len(tratto) // 2, nfft=4096, detrend="constant")
+    banda = np.flatnonzero((f >= 0.7) & (f <= 3.5))
+    k = banda[np.argmax(p[banda])]
+    a, b, c = p[k-1:k+2]
+    delta = 0.5 * (a - c) / (a - 2*b + c)
+    assert abs(delta) <= 1  # vale per i segnali di questa prova
+    f0 = f[k] + delta * (f[1] - f[0])
+    return 60 * f0, sm.snr_de_haan(pos, fs, f0)
+
+for secondi in (3, 6, 7, 8, 9, 10):
+    u = t + secondi  # il ritmo cambia quando u = 0
+    fase = 1.2 * u + 0.4 * np.maximum(u, 0)
     polso = np.sin(2 * np.pi * fase)[:, None]
     rgb = np.array([150, 110, 90]) * (1 + 0.004 * polso * [0.33, 0.77, 0.53])
+    griglia, colori = sm.resample_uniform(t, rgb)
+    pos = sm.pos_wang2017(colori)
+    x = sm.bandpass_sos(pos, fs)
+    assert len(x) == 451
+    np.testing.assert_allclose(griglia[[0, 359, 360, 450]], [-15, -91/30, -3, 0], atol=1e-9)
+    prove = [misura(tratto, pos) for tratto in (x[:360], x[-360:], x)]
     r = sm.analyze_hr_window(t, rgb, np.zeros(len(t) - 1))
-    print(fine, round(r["hr_bpm"], 1), r["valid"], r["motivo"])
+    np.testing.assert_allclose(prove[0], (r["hr_bpm"], r["snr_db"]))
+    print(secondi, *[f"{hr:.1f} bpm ({snr:+.2f} dB)" for hr, snr in prove])
 ```
 
 </details>
 
-**Che cosa farei rispetto ai 15 s previsti?** Se voglio stimare la frequenza dominante usando tutta la traccia disponibile, proverei un unico segmento lungo quanto la traccia filtrata (`nperseg=len(x)`). Se voglio anche mediare più spettri con Welch, in 15 s entrano due segmenti da 10 s sovrapposti al 50% (0–10 e 5–15 s). In cambio, ogni segmento più corto distingue meno bene frequenze vicine. Se il metodo per H1 è già congelato, lo manterrei e descriverei la stima come **frequenza dominante sui primi 12 s del segnale filtrato in un blocco nominale di 15 s, aggiornato circa una volta al secondo**. Valuterei le varianti separatamente, sugli stessi segnali.
+**E con la webcam?** Lo zero di questo conto si sposta a ogni ricalcolo. Il [tasto `s`](codice/synapse_mvp.py#L901-L949) fa partire il cronometro del protocollo quando la webcam può già aver raccolto fotogrammi. La griglia di ciascuna stima parte dal primo fotogramma utilizzabile negli ultimi 15 s e si ferma entro l’ultimo. Se ottengo 450 campioni, ne restano 90 fuori dal segmento. Se fra primo e ultimo fotogramma passano meno di [13,5 s](codice/synapse_mvp.py#L379-L390), il programma rinuncia alla stima.
+
+**Cambierei la finestra per H1?** Terrei il metodo previsto e documenterei quali secondi rappresenta. Agli [avvisi ogni 30 s](codice/synapse_mvp.py#L479-L481) confronto letture che non condividono fotogrammi. Anche se [abbino la riga webcam più vicina all’avviso entro 1 s](codice/synapse_analisi_statistica.py#L166-L193), il display del pulsossimetro potrebbe riassumere un altro intervallo. A ritmo stabile la differenza può contare poco. Se il ritmo varia, parte dello scarto può dipendere dai tempi dei due strumenti. I 9 s individuano il massimo peso della finestra di Hann. Da soli non giustificano una correzione fissa dell’abbinamento.
+
+In una prova separata confronterei errore e quota di letture utilizzabili per le tre soluzioni. Se volessi anche mediare due spettri, in 15 s entrerebbero due segmenti da 10 s sovrapposti per 5 s. Accorciare i segmenti rende però più difficile distinguere frequenze vicine.
 
 ---
 
