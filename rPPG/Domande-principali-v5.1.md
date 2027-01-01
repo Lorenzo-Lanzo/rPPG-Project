@@ -1,40 +1,31 @@
 # Domande principali · SYNAPSE v5.1
 
-*Appunti di lavoro per la valutazione personale.*
-
-La **v5.1** è la seconda revisione da quando ho preso in mano il progetto. Per verificare cosa fa il programma uso il [codice disponibile al commit `62b6544`](https://github.com/Lorenzo-Lanzo/rPPG-Project/tree/62b6544720a7eeb25e6d050716b183a2ffbe3003/rPPG/codice), che si identifica come **5.0.0**. Le osservazioni sull’implementazione valgono per quei file.
-
-Seguo l’ordine di [Primi pensieri e risposte](Primi%20pensieri%20e%20risposte.docx), dove sono raccolte le valutazioni, e riprendo in fondo le [domande per l’ingegnere](Domande%20per%20ingegnere.docx). I riquadri riassumono gli appunti di partenza, con brevi citazioni fra virgolette. Sotto ciascuno c’è il commento critico.
-
-[1. Pipeline](#1-pipeline-per-la-stima-di-hr) · [2. SQI](#2-sqi--signal-quality-index) · [3. Studio](#3-struttura-dello-studio) · [4. ML](#4-valore-aggiuntivo-del-ml) · [Miglioramenti](#miglioramenti-ml) · [Sei domande finali](#domande-per-lingegnere)
-
 ## Cosa mi viene chiesto
 
 ### 1. Pipeline per la stima di HR
-
-> **Appunto.** Cercare in letteratura se la sequenza di elaborazione è difendibile e se qualcuno ha già confrontato POS, CHROM e canale verde.
 
 **Terrei POS per stimare la frequenza del polso a riposo**, indicata come HR nel progetto. La domanda primaria (H1) è se, sulle letture accettate, l’errore medio assoluto (MAE) rispetto al pulsossimetro resti entro 5 battiti al minuto (bpm), incluso il limite superiore dell’intervallo di confidenza al 95%.
 
 Il passaggio che descriverei con maggiore precisione è quello dal segnale al numero in bpm. La letteratura sostiene la scelta del metodo. La durata effettiva della stima e la capacità di riconoscere un picco sbagliato dipendono da come SYNAPSE elabora le finestre.
 
-#### Dal volto al colore. Che cosa succede se una sola guancia è illuminata male?
+#### Suddivisione in canali colore per segnali R, G, B a partire dalle singole ROI.
 
-[Kwon et al., 2015](https://doi.org/10.1109/EMBC.2015.7319499) indicano fronte e guance come zone favorevoli per la misura. [Boccignone et al., 2022](https://pmc.ncbi.nlm.nih.gov/articles/PMC9044207/) descrivono come individuare le regioni del volto con MediaPipe e analizzarle anche separatamente.
+[Kwon et al., 2015](https://doi.org/10.1109/EMBC.2015.7319499) indicano fronte e guance come zone favorevoli per la misura, supportando la scelta fatta in synapse. 
+[Boccignone et al., 2022](https://pmc.ncbi.nlm.nih.gov/articles/PMC9044207/) descrivono come individuare le regioni del volto con MediaPipe e analizzarle anche separatamente.
+            
+Face Mesh individua le tre zone e synapse [ne riunisce i pixel in un’unica maschera](codice/synapse_mvp.py#L462-L474). Si ottiene quindi un "immagine regioni importanti". Per ogni fotogramma di questa immagine, la si divide in 3 canali: canale colore rosso, canale colore verde, canale colore blu. Vengono poi calcolati tre numeri, valore medio canale rosso **R(t)**, valore medio canale verde **G(t)**, valore medio canale blu **B(t)**. Ogni pixel ha lo stesso peso per il calcolo di questa media. [Se la fronte occupa metà della maschera (area), contribuisce per metà a ciascuna media].
 
-In SYNAPSE, Face Mesh individua le tre zone e il programma [ne riunisce i pixel in un’unica maschera](codice/synapse_mvp.py#L462-L474). Per ogni fotogramma calcola tre numeri, le medie di rosso, verde e blu. Ogni pixel ha lo stesso peso. Se la fronte occupa metà della maschera, contribuisce per metà a ciascuna media.
+**Implicazione:** Immaginiamo compaia un riflesso su una guancia. Nella media di R, G o B entra ora una variazione di colore dovuta al riflesso. Se si ripete a ritmo regolare, può competere con la pulsazione e spostare la HR stimata. Dato che i canali R(t), G(t) e B(t) vengono calcolati dalla media complessiva di tutta la maschera, non riesco più a capire quale zona abbia introdotto il disturbo.
 
-**Implicazione.** Immagino di ruotare appena la testa. La maschera può continuare a seguire bene il volto mentre un riflesso si sposta su una guancia. Nella media RGB entra ora una variazione di colore dovuta al riflesso. Se si ripete a ritmo regolare, può competere con la pulsazione e spostare la HR stimata. Dalla sola media complessiva non riesco più a capire quale zona abbia introdotto il disturbo.
+**Come lo verificherei:** Ha senso provare una versione in cui si calcolano i canali RGB per le singole ROI e i canali RGB per la maschera completa. Si può poi inserire una luce pulsante ad una frequenza prestabilita come disturbo in una sola ROI. Se il picco della maschera completa segue solo quello legato al disturbo introdotto, mentre le altre due regioni concordano con il riferimento corporeo, avrei un motivo concreto per rivedere la scelta della maschera.
 
-**Come lo verificherei.** In una prova dedicata calcolerei contemporaneamente le tracce di fronte, guancia destra, guancia sinistra e maschera completa. Se il picco della maschera completa segue solo quello della guancia illuminata, mentre le altre due regioni concordano con il riferimento, avrei un motivo concreto per rivedere la scelta della maschera. Per questa verifica servono i dati durante l’acquisizione. Il [CSV attuale](codice/synapse_mvp.py#L757-L773) conserva le stime e gli indici di qualità, senza le tracce RGB.
+**Lo verificherei?** No, sembra un sacco di lavoro per un vantaggio piccolo. [Come sviluppo futuro] sarebbe più interessante fare direttamente una versione di synapse che sottopone le singole ROI allo stesso processo per poi valutare il loro SQI. Questo sistema potrebbe pesare meno i pixel della ROI in questione nel calcolo della media della maschera.
 
 #### Dal colore al segnale pulsatile. Che cosa può recuperare POS?
 
-I fotogrammi possono arrivare a intervalli irregolari. [SYNAPSE usa i tempi registrati](codice/synapse_mvp.py#L152-L168) per ricostruire una griglia a 30 Hz, con un campione ogni 33,3 ms. Fra due osservazioni interpola lungo una retta. Se per 0,20 s mancano dati, collega i due estremi. Un eventuale massimo del segnale in mezzo a quel tratto va perso.
+I fotogrammi possono arrivare a intervalli irregolari. [SYNAPSE usa i tempi registrati](codice/synapse_mvp.py#L152-L168) dalla webcam per i singoli fotogrammi per ricostruire una griglia a 30 Hz, con un campione ogni 33,3 ms. Fra due osservazioni interpola lungo una retta.
 
-Sulla griglia regolare opera [POS, descritto da Wang et al., 2017](https://doi.org/10.1109/TBME.2016.2609282). In ogni blocco di 1,6 s l’algoritmo divide ciascun canale per la propria media locale, poi combina le differenze di colore `G − B` e `G + B − 2R`. Se i tre canali normalizzati aumentano della stessa quantità, il contributo comune si cancella in entrambe le differenze. Una variazione che interessa soprattutto il verde può invece sopravvivere, sia che dipenda dal polso sia che dipenda dalla luce.
-
-**Implicazione.** Una griglia finale a 30 Hz può contenere molti valori interpolati. Inoltre, un intervallo di 0,20 s tra due frame validi è ammesso dal [controllo sui buchi fra frame](codice/synapse_mvp.py#L382-L413), che esclude la finestra oltre 0,25 s. Se questi intervalli si ripetono, la forma del segnale può cambiare abbastanza da indebolire il picco del polso.
+**Implicazione.** Una griglia finale a 30 Hz può contenere molti valori interpolati. Il limite di accettabilità per la finestra è un intervallo di 0,25 s tra due frame validi è ammesso dal [controllo sui buchi fra frame](codice/synapse_mvp.py#L382-L413), che esclude la finestra oltre 0,25 s. Se questi intervalli si ripetono, la forma del segnale può cambiare abbastanza da indebolire il picco del polso.
 
 **Come lo verificherei.** Sulle letture abbinate confronterei errore e frequenza degli scarti al variare di `fs_eff` (frequenza effettiva dei frame con volto) e `max_gap_s` (intervallo massimo fra questi frame). Per isolare l’effetto dell’interpolazione, ripeterei poi la stima su uno stesso segnale sintetico prima completo e poi con brevi sequenze di campioni mancanti.
 
