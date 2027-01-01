@@ -9,9 +9,9 @@
 Il passaggio che descriverei con maggiore precisione è quello dal segnale al numero in bpm. La letteratura sostiene la scelta del metodo. La durata effettiva della stima e la capacità di riconoscere un picco sbagliato dipendono da come SYNAPSE elabora le finestre.
 
 
+______________________________________________________________________________________________________
 
-
-#### Suddivisione in canali colore per segnali R, G, B a partire dalle singole ROI.
+#### [Suddivisione in canali colore per segnali R, G, B a partire dalle singole ROI.]
 
 [Kwon et al., 2015](https://doi.org/10.1109/EMBC.2015.7319499) indicano fronte e guance come zone favorevoli per la misura, supportando la scelta fatta in synapse. 
 [Boccignone et al., 2022](https://pmc.ncbi.nlm.nih.gov/articles/PMC9044207/) descrivono come individuare le regioni del volto con MediaPipe e analizzarle anche separatamente.
@@ -25,9 +25,9 @@ Face Mesh individua le tre zone e synapse [ne riunisce i pixel in un’unica mas
 **Lo verificherei?** No, sembra un sacco di lavoro per un vantaggio piccolo. [Come sviluppo futuro] sarebbe più interessante fare direttamente una versione di synapse che sottopone le singole ROI allo stesso processo per poi valutare il loro SQI. Questo sistema potrebbe pesare meno i pixel della ROI in questione nel calcolo della media della maschera.
 
 
+______________________________________________________________________________________________________
 
-
-#### Effetti dell'irregolarità del frame rate e dell'interpolazione
+#### [Effetti dell'irregolarità del frame rate e dell'interpolazione]
 
 I fotogrammi possono arrivare a intervalli irregolari. [SYNAPSE usa i tempi registrati](codice/synapse_mvp.py#L152-L168) dalla webcam per i singoli fotogrammi per ricostruire una griglia a 30 Hz, con un campione ogni 33,3 ms. Fra due osservazioni interpola lungo una retta.
 
@@ -38,9 +38,9 @@ I fotogrammi possono arrivare a intervalli irregolari. [SYNAPSE usa i tempi regi
 **Lo verificherei?** Per prima cosa bisogna controllare con quale frequenza si verifica un intervallo di tempo intorno ai 0.20s. Se si verifica di rado, l'analisi statistica su di esso può non solo essere inconcludente ma futile dal punto di vista pratico.
 
 
+______________________________________________________________________________________________________
 
-
-#### Dal segnale alla HR. Quando il picco più alto può ingannare?
+#### [Dal segnale alla HR. Quando il picco più alto può ingannare?]
 
 In SYNAPSE il [filtro Butterworth](codice/synapse_mvp.py#L200-L241) attenua le oscillazioni fuori da 0,7–3,5 Hz. Il programma cerca nella stessa banda la frequenza con più potenza e la moltiplica per 60 per ottenere i bpm.
 
@@ -49,7 +49,7 @@ In SYNAPSE il [filtro Butterworth](codice/synapse_mvp.py#L200-L241) attenua le o
 **Come lo verificherei.** Farei una valutazione dello spettro del segnale rPPG ottenuto dopo il filtraggio, cercando il primo e il secondo picco nel dominio delle frequenze. Se da questa valutazione risulta che sono comparabili solo raramente, ignorerei questo problema. Nel caso contrario darei per buono che la componente principale non è sempre la più intensa anche in caso di disturbi (dubito). Per un disturbo periodico che cade a una frequenza diversa da un’armonica, il [punto 2](#un-caso-in-cui-la-distinzione-cambia-il-verdetto) contiene un esempio riproducibile.
 
 
-
+______________________________________________________________________________________________________
 
 #### Quanto tempo rappresenta una lettura?
 
